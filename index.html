@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <script>
+/* ===== STEP 1: ROLE DEVICE =====
+   PC  = PERAWAT (boleh input)
+   HP  = DOKTER  (lihat saja)
+*/
+const userRole = window.innerWidth > 600 ? "PERAWAT" : "DOKTER";
+console.log("ROLE:", userRole);
+</script>
+
+<meta charset="utf-8" />
+<title>Patient Monitor + Telemedicine Video</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://cdn.scaledrone.com/scaledrone.min.js"></script>
+
+<style>
+  /* ===== TAMBAHAN DATA PASIEN (TIDAK MENGUBAH GUI) ===== */
+#patientBar{
+  position:fixed;
+  top:0; left:0;
+  width:100%;
+  background:#001a33;
+  color:#00ffcc;
+  font-size:14px;
+  padding:6px 10px;
+  display:flex;
+  gap:14px;
+  align-items:center;
+  z-index:100000;
+}
+
+#patientBar button{
+  background:#007bff;
+  border:none;
+  color:#fff;
+  padding:2px 8px;
+  border-radius:6px;
+  cursor:pointer;
+}
+
+#patientForm{
+  position:fixed;
+  inset:0;
+  display:none;
+  background:rgba(0,0,0,0.6);
+  justify-content:center;
+  align-items:center;
+  z-index:100001;
+}
+
+#patientForm .formBox{
+  background:#000;
+  border:2px solid #007bff;
+  padding:20px;
+  width:280px;
+  border-radius:10px;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+/* ====== STYLE MONITOR ====== */
+:root{
+  --border-color: #006ad1;
+  --bg: #000;
+  --green: #00ff48;
+  --cyan: #00d0ff;
+  --yellow: #ffe600;
+  --mutedGrid: rgba(0,255,0,0.06);
+  --panelPadding: 8px;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: #fff;
+  font-family: Arial, sans-serif;
+}
+
+/* DESKTOP GRID */
+.container {
+  display: grid;
+  grid-template-columns: 65% 32%;
+  height: calc(100vh - 42px);
+}
+
+.left-panel {
+  padding: 6px;
+  border-right: 2px solid #001;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+
+
+/* GELOMBANG */
+.wave-box {
+   position: relative;
+  border: 2px solid var(--border-color);
+  height: 28vh;   /* << FIX seperti monitor asli */
+  min-height: 140px;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(to right, var(--mutedGrid) 0 1px, transparent 1px 20px),
+    repeating-linear-gradient(to bottom, var(--mutedGrid) 0 1px, transparent 1px 20px),
+    var(--bg);
+}
+
+.wave-title {
+  position:absolute; top:-4px; left:10px;
+  padding:0 4px; background:#000; font-weight:bold; color:#00f7ff;
+}
+
+.wave-box canvas { width:100%; height:100%; display:block; }
+
+/* RIGHT PANEL PARAMETER */
+.right-panel {
+  padding: var(--panelPadding);
+  display: flex; flex-direction: column; gap: 10px;
+}
+
+.big-box {
+  position: relative;
+  border: 2px solid var(--border-color);
+  height: 28vh;
+  min-height: 140px;
+  padding: 6px;
+  display: flex; flex-direction: column; justify-content:center;
+}
+
+.box-title{
+  position:absolute; top:-8px; left:10px; font-size:13px;
+  font-weight:bold; padding:0 4px; background:#000;
+}
+
+.value-big{
+   font-size:64px;
+  font-weight:700;
+  text-align:center;
+  margin-top:12px; cursor:pointer; color:#d9ff00;
+}
+
+.value-small{
+  font-size:14px; 
+  text-align:center; margin-top:4px; color:#e60707;
+}
+
+/* BOTTOM */
+.bottom-panel {
+  grid-column:1 / 3;
+  height:70px;
+  display:flex; justify-content:center; align-items:center;
+  border-top:2px solid #002;
+}
+
+.video-btn {
+  background:#007bff;
+  padding:12px 20px;
+  font-size:22px;
+  border-radius:10px;
+  border:none;
+  color:white;
+  cursor:pointer;
+  width:85%;
+}
+.video-btn:hover { background:#3397ff; }
+
+/* === POPUP TELEMEDICINE === */
+#videoPopup {
+  position: fixed;
+  bottom: 10px;
+  right: 10px;
+  width: 350px;
+  height: 500px;
+  background:#000;
+  border-radius:12px;
+  border:2px solid rgba(255,255,255,0.3);
+  overflow:hidden;
+  display:none;
+  z-index:9999;
+}
+
+#localVideo {
+  width:100%; height:100%;
+  object-fit:cover; background:#111;
+  
+}
+
+#remoteVideo {
+  position:absolute; bottom:10px; right:10px;
+  width:35%; aspect-ratio:9/16;
+  border-radius:10px; object-fit:cover;
+  background:#000; border:2px solid rgba(255,255,255,0.3);
+}
+
+/* Note */
+.note {
+  position:absolute; top:8px;
+  width:100%; text-align:center;
+  font-size:12px; color:#fff; opacity:0.7;
+  z-index:10000;
+}
+
+/* Close button */
+#closeCall {
+  position:absolute; top:6px; right:6px;
+  background:red; padding:5px 14px;
+  border-radius:8px; cursor:pointer;
+  font-size:16px; z-index:10000;
+}
+
+/* ===================== RESPONSIVE HP (GELoMBANG DISembunyikan) ====================== */
+@media (max-width: 600px) {
+
+  /* >> Hilangkan panel kiri gelombang */
+  .left-panel {
+    display: none !important;
+  }
+
+  .wave-box {
+    display: none !important;
+  }
+ /* ===== STEP 2: HP TIDAK BOLEH EDIT DATA PASIEN ===== */
+  #patientBar button {
+    display: none !important;
+  }
+
+ 
+
+
+  /* >> Panel kanan jadi full-width */
+  .container {
+    display: block !important;
+    height: auto !important;
+  }
+
+  .right-panel {
+    width: 100% !important;
+    height: auto !important;
+  }
+
+  /* >> Parameter diperbesar */
+  .big-box {
+    height: 200px !important;
+  }
+
+  .value-big {
+    font-size: 70px !important;
+  }
+
+  .value-small {
+    font-size: 20px !important;
+  }
+
+  .video-btn {
+    width: 92%;
+    font-size: 20px;
+  }
+
+  #videoPopup {
+    width: 90vw;
+    height: 55vh;
+    bottom: 10px;
+    right: 10px;
+  }
+
+  #remoteVideo {
+    width: 32%;
+  }
+
+  #closeCall {
+    font-size: 13px;
+    padding: 4px 10px;
+  }
+}
+</style>
+</head>
+<body>
+  <!-- ===== TAMBAHAN INFO PASIEN (AMAN) ===== -->
+<div id="patientBar">
+  <span><b>Nama:</b> <span id="pNama">-</span></span>
+  <span><b>Umur:</b> <span id="pUmur">-</span></span>
+  <span><b>JK:</b> <span id="pJK">-</span></span>
+  <span><b>No RM:</b> <span id="pRM">-</span></span>
+  <span><b>Ruangan:</b> <span id="pRuang">-</span></span>
+  <button onclick="openPatientForm()">✏️</button>
+</div>
+
+<div id="patientForm">
+  <div class="formBox">
+    <input id="fNama" placeholder="Nama Pasien">
+    <input id="fUmur" type="number" placeholder="Umur">
+    <select id="fJK">
+      <option value="">Jenis Kelamin</option>
+      <option>Laki-laki</option>
+      <option>Perempuan</option>
+    </select>
+    <input id="fRM" placeholder="No RM">
+    <input id="fRuang" placeholder="Ruangan">
+    <button onclick="savePatient()">Simpan</button>
+    <button onclick="closePatientForm()">Batal</button>
+  </div>
+</div>
+
+
+<!-- ===== MONITOR UI ===== -->
+<div class="container">
+
+  <div class="left-panel">
+    <div class="wave-box"><div class="wave-title">ECG</div><canvas id="ecg"></canvas></div>
+    <div class="wave-box"><div class="wave-title">PLETH (SpO₂)</div><canvas id="pleth"></canvas></div>
+    <div class="wave-box"><div class="wave-title">RESP</div><canvas id="resp"></canvas></div>
+  </div>
+
+  <div class="right-panel">
+    <div class="big-box">
+      <div class="box-title" style="color:var(--green)">ECG</div>
+      <div class="value-big" id="hrDisplay">80</div>
+      <div class="value-small">Heart Rate (bpm)</div>
+    </div>
+
+    <div class="big-box">
+      <div class="box-title" style="color:var(--cyan)">SpO₂</div>
+      <div class="value-big" id="spo2Display">96</div>
+      <div class="value-small">Oxygen Saturation (%)</div>
+    </div>
+
+    <div class="big-box">
+      <div class="box-title" style="color:var(--yellow)">RESP</div>
+      <div class="value-big" id="respDisplay">18</div>
+      <div class="value-small">Resp Rate</div>
+    </div>
+  </div>
+
+  <div class="bottom-panel">
+    <button class="video-btn" onclick="openVideoCall()">📞 TELEMEDICINE VIDEO</button>
+  </div>
+</div>
+
+<!-- ===== POPUP TELEMEDICINE ===== -->
+<div id="videoPopup">
+  <div id="incomingCall" style="
+position:fixed; inset:0;
+display:none;
+background:rgba(0,0,0,0.75);
+z-index:300000;
+justify-content:center;
+align-items:center;
+">
+  <div style="
+  background:#000;
+  border:2px solid #00ffcc;
+  padding:20px;
+  border-radius:12px;
+  text-align:center;
+  width:280px;
+  ">
+    <h3 style="color:#00ffcc">📞 Panggilan Masuk</h3>
+    <p>Dari <b>DOKTER</b></p>
+
+    <button onclick="acceptCall()" style="
+      background:#00c853;
+      color:#fff;
+      padding:10px 18px;
+      border:none;
+      border-radius:8px;
+      font-size:16px;
+      margin:6px;
+    ">TERIMA</button>
+
+    <button onclick="rejectCall()" style="
+      background:#d50000;
+      color:#fff;
+      padding:10px 18px;
+      border:none;
+      border-radius:8px;
+      font-size:16px;
+      margin:6px;
+    ">TOLAK</button>
+  </div>
+</div>
+
+  <div class="note">Bagikan URL ke teman untuk mulai video call</div>
+  <div id="closeCall" onclick="closeVideoCall()">X</div>
+
+  <video id="localVideo" autoplay muted></video>
+  <video id="remoteVideo" autoplay></video>
+</div>
+
+<!-- ==== MONITOR SCRIPT ==== -->
+<script>
+let heartRate = 80;
+let spo2 = 96;
+let respRate = 18;
+
+const hrDisplay = document.getElementById("hrDisplay");
+const spo2Display = document.getElementById("spo2Display");
+const respDisplay = document.getElementById("respDisplay");
+
+function calculateRespFromHR(hr){
+  if (!hr || hr < 30) return 0;
+
+  // Rumus klinis sederhana (dewasa)
+  let rr = Math.round(hr / 4);
+
+  // Batas medis
+  return Math.max(8, Math.min(30, rr));
+}
+
+function updateDisplays(){
+  respRate = calculateRespFromHR(heartRate);
+
+  hrDisplay.textContent   = Math.round(heartRate);
+  spo2Display.textContent = Math.round(spo2);
+  respDisplay.textContent = respRate;
+}
+
+updateDisplays();
+
+function attachEditable(id,min,max,setter){
+  const el=document.getElementById(id);
+  el.addEventListener("click",()=>{
+    const val=prompt(`Masukkan nilai (${min}-${max}):`,el.textContent);
+    if(val===null)return;
+    const num=Math.round(Number(val));
+    if(isNaN(num)||num<min||num>max){ alert("Nilai tidak valid."); return; }
+    setter(num); updateDisplays();
+  });
+}
+
+
+//attachEditable("respDisplay",5,60,v=>respRate=v);
+
+/* ===== GELOMBANG (PC MODE SAJA) ===== */
+function setupCanvas(canvas){
+  const ctx=canvas.getContext("2d");
+  const dpr=window.devicePixelRatio||1;
+  function resize(){
+    const rect=canvas.getBoundingClientRect();
+    canvas.width = rect.width*dpr;
+    canvas.height = rect.height*dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener("resize",resize);
+  resize();
+  return()=>({w:canvas.width/dpr,h:canvas.height/dpr});
+}
+
+const pxPerSec=100;
+
+/* JIka di HP, JANGAN jalankan wave */
+if (window.innerWidth > 600) {
+
+  function startWave(id,color,gen,speed){
+    const canvas=document.getElementById(id);
+    const ctx=canvas.getContext("2d");
+    const size=setupCanvas(canvas);
+    let last=performance.now(),phase=0,acc=0,prev=[];
+
+    function frame(now){
+      const dt=(now-last)/1000; last=now;
+      const move=speed*dt; phase+=move; acc+=move;
+      const dx=Math.floor(acc); acc-=dx;
+
+      const {w:W,h:H}=size();
+      const temp=document.createElement("canvas");
+      temp.width=W; temp.height=H;
+      temp.getContext("2d").drawImage(canvas,0,0);
+
+      ctx.fillStyle="#000"; ctx.fillRect(0,0,W,H);
+      ctx.save(); ctx.globalAlpha=0.06; ctx.fillStyle="#00ff00";
+      for(let x=0;x<=W;x+=20) ctx.fillRect(x,0,1,H);
+      for(let y=0;y<=H;y+=20) ctx.fillRect(0,y,W,1);
+      ctx.restore();
+
+      if(dx>0){ ctx.drawImage(temp,-dx,0); ctx.fillRect(W-dx,0,dx,H); }
+      else ctx.drawImage(temp,0,0);
+
+      let steps=Math.max(1,dx);
+      if(prev.length>W) prev=prev.slice(prev.length-W);
+
+      for(let s=0;s<steps;s++){
+        const sub=phase-(steps-1-s);
+        const y=gen(sub,H);
+        const x=W-steps+s;
+
+        ctx.strokeStyle=color;
+        ctx.lineWidth=2;
+        ctx.beginPath();
+
+        if(prev.length===0||x===0){
+          ctx.moveTo(x,y);
+          ctx.lineTo(x+1,y);
+        } else {
+          ctx.moveTo(x-1,prev[prev.length-1]);
+          ctx.lineTo(x,y);
+        }
+        ctx.stroke();
+        prev.push(y);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function ecgGen(t,H){
+    const HR=Math.max(30,Math.min(220,heartRate));
+    const per=(60/HR)*pxPerSec; const tt=t%per;
+
+    const P=0.1*pxPerSec, PR=0.16*pxPerSec, QRS=0.09*pxPerSec,
+          ST=0.1*pxPerSec, T=0.16*pxPerSec;
+
+    const A_P=10,A_Q=-8,A_R=40,A_S=-12,A_T=20;
+
+    let raw=0;
+    if(tt<P) raw=-Math.sin(Math.PI*(tt/P))*A_P;
+    else if(tt<PR) raw=0;
+    else if(tt<PR+QRS){
+      const x=tt-PR;
+      const Qd=0.2*QRS,Rd=0.4*QRS,Sd=QRS-Qd-Rd;
+
+      if(x<Qd) raw=(x/Qd)*A_Q;
+      else if(x<Qd+Rd){
+        const ph=(x-Qd)/Rd;
+        raw=-Math.sin(Math.PI*ph)*(-A_Q+A_R)+A_Q;
+      } else raw=-(A_R+((x-Qd-Rd)/Sd)*(A_S-A_R));
+    }
+    else if(tt<PR+QRS+ST) raw=0;
+    else {
+      const x=tt-(PR+QRS+ST);
+      if(x<T) raw=-Math.sin(Math.PI*(x/T))*A_T;
+    }
+
+    const norm=(raw+50)/100;
+    return Math.max(0,Math.min(1,norm))*H;
+    const baselineOffset = H * 0.01;   // ↓ TURUNKAN ECG (atur 0.05 – 0.12)
+    return (center + baselineOffset) - raw;
+  }
+
+  function plethGen(t,H){
+    const HR=Math.max(30,Math.min(220,heartRate));
+    const per=(60/HR)*pxPerSec;
+    const ph=(t%per)/per;
+
+    let amp=(spo2-80)/20;
+    amp=Math.max(0.15,Math.min(1,amp));
+
+    let y=0;
+    if(ph<0.12) y=1-Math.pow(1-ph/0.12,2);
+    else if(ph<0.28) y=1+0.18*Math.sin(Math.PI*((ph-0.12)/0.16));
+    else y=Math.exp(-( (ph-0.28)/0.72 )*3);
+
+    y*=amp;
+    const center = H / 2;
+    const scale  = H * 0.30 * amp;
+    return center - (y * scale);
+
+  }
+
+  function respGen(t,H){
+    const RR=Math.max(5,Math.min(60,respRate));
+    const per=(60/RR)*pxPerSec;
+    const ph=(t%per)/per;
+    const center = H / 2;
+const amp    = H * 0.35;
+return center - Math.sin(2*Math.PI*ph) * amp;
+  }
+
+  startWave("ecg","#00ff48",ecgGen,pxPerSec);
+  startWave("pleth","#00d0ff",plethGen,pxPerSec*0.96);
+  startWave("resp","#ffe600",respGen,pxPerSec*0.60);
+}
+</script>
+
+<!-- ==== TELEMEDICINE SCRIPT ==== -->
+<script src="script.js"></script>
+
+<script>
+function openVideoCall() {
+  document.getElementById("videoPopup").style.display = "block";
+
+  // UNMUTE remote audio
+  const remoteVideo = document.getElementById("remoteVideo");
+  remoteVideo.muted = false;
+}
+
+function closeVideoCall() {
+  document.getElementById("videoPopup").style.display = "none";
+
+  // MUTE remote audio
+  const remoteVideo = document.getElementById("remoteVideo");
+  remoteVideo.muted = true;
+}
+</script>
+<script>
+function openPatientForm(){
+  document.getElementById("patientForm").style.display="flex";
+}
+function closePatientForm(){
+  document.getElementById("patientForm").style.display="none";
+}
+
+function updatePatientUI(d){
+  document.getElementById("pNama").textContent  = d.nama;
+  document.getElementById("pUmur").textContent  = d.umur;
+  document.getElementById("pJK").textContent    = d.jk;
+  document.getElementById("pRM").textContent    = d.rm;
+  document.getElementById("pRuang").textContent = d.ruang;
+}
+function savePatient(){
+
+  const patientData = {
+    nama  : document.getElementById("fNama").value  || "-",
+    umur  : document.getElementById("fUmur").value  || "-",
+    jk    : document.getElementById("fJK").value    || "-",
+    rm    : document.getElementById("fRM").value    || "-",
+    ruang : document.getElementById("fRuang").value || "-"
+  };
+
+  // tampilkan di PC
+  updatePatientUI(patientData);
+
+  // kirim ke HP
+  if(userRole === "PERAWAT"){
+   if (userRole === "PERAWAT") {
+  sendPatientData(patientData);
+}
+  }
+
+  closePatientForm();
+
+}
+
+</script>
+<audio id="callSound" loop>
+  <source src="https://actions.google.com/sounds/v1/alarms/phone_alerts_and_rings.ogg">
+</audio>
+<script>
+/* ===== STEP 6: BLOKIR INPUT DI HP ===== */
+if(userRole === "DOKTER"){
+  const form = document.getElementById("patientForm");
+  if(form) form.remove();
+}
+</script>
+
+<script>
+/* ===== SIGNALING TELEMEDICINE ===== */
+let room;
+const drone = new Scaledrone("E4bOCChcrQenhiee");
+
+drone.on("open", error => {
+  if (error) return console.error(error);
+
+  room = drone.subscribe("telemedicine-room");
+
+  room.on("data", data => {
+
+    /* ===== STEP 5: TERIMA DATA PASIEN ===== */
+    if(data.type === "PATIENT_DATA" && userRole === "DOKTER"){
+    updatePatientUI(data.payload);
+    }
+
+
+    /* === DOKTER MEMANGGIL PERAWAT === */
+    if(data.type === "CALL_FROM_DOCTOR" && userRole === "PERAWAT"){
+      showIncomingCall();
+    }
+
+    /* === PERAWAT TERIMA, DOKTER BUKA VIDEO === */
+    if(data.type === "CALL_ACCEPTED" && userRole === "DOKTER"){
+      startDoctorVideo();
+    }
+  });
+});
+
+/* ==== DOKTER KLIK TOMBOL VIDEO ==== */
+function openVideoCall(){
+  if(userRole === "DOKTER"){
+    room.publish({ type:"CALL_FROM_DOCTOR" });
+    return;
+  }
+
+  // PERAWAT buka video setelah accept
+  document.getElementById("videoPopup").style.display = "block";
+}
+
+/* ==== PERAWAT TERIMA ==== */
+function acceptCall(){
+  document.getElementById("incomingCall").style.display="none";
+  stopSound();
+
+  room.publish({ type:"CALL_ACCEPTED" });
+  document.getElementById("videoPopup").style.display="block";
+}
+
+/* ==== TOLAK ==== */
+function rejectCall(){
+  document.getElementById("incomingCall").style.display="none";
+  stopSound();
+}
+
+/* ==== UTIL ==== */
+function showIncomingCall(){
+  document.getElementById("incomingCall").style.display="flex";
+  document.getElementById("callSound").play();
+}
+
+function stopSound(){
+  const a = document.getElementById("callSound");
+  a.pause(); a.currentTime=0;
+}
+
+function startDoctorVideo(){
+  document.getElementById("videoPopup").style.display="block";
+}
+</script>
+
+<script>
+async function fetchBlynkData() {
+  try {
+    const bpmRes  = await fetch("https://blynk.cloud/external/api/get?token=4rMkS4wUFhwIdqH269l5BcOgBwcauQrG&V0");
+    const spo2Res = await fetch("https://blynk.cloud/external/api/get?token=4rMkS4wUFhwIdqH269l5BcOgBwcauQrG&V1");
+
+    const bpmData  = await bpmRes.json();
+    const spo2Data = await spo2Res.json();
+
+    console.log("BLYNK BPM:", bpmData);
+    console.log("BLYNK SPO2:", spo2Data);
+
+    heartRate = parseInt(Array.isArray(bpmData) ? bpmData[0] : bpmData);
+    spo2      = parseInt(Array.isArray(spo2Data) ? spo2Data[0] : spo2Data);
+
+    updateDisplays();
+  } catch (e) {
+    console.error("Blynk error:", e);
+  }
+}
+
+setInterval(fetchBlynkData, 1000);
+fetchBlynkData();
+</script>
+
+
+
+
+</body>
+</html>
